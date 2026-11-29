@@ -1,27 +1,77 @@
 # Breast-Tumor-Fatures Project Codes
-### Load and Explore the Breast Cancer Wisconsin Dataset
+## Exploratory Data Analysis (EDA)
+### Data Loading, Imports and Analysis Setup
 
-This code loads the Breast Cancer Wisconsin dataset from scikit-learn and converts it into a Pandas DataFrame for data exploration and analysis.
-- **Dataset loading:** Imports the Breast Cancer Wisconsin dataset using load_breast_cancer(as_frame=True).
-- **Data preparation:** Creates a copy of the dataset as a Pandas DataFrame.
-- **Dataset overview:** Displays the dataset dimensions (number of rows and columns) and the first five rows.
-- **Diagnosis distribution:** Counts the number of samples in each target class to examine the distribution of diagnoses.
+This section imports the required Python libraries, loads the Breast Cancer Wisconsin dataset, and initializes the analysis environment for subsequent exploratory data analysis and machine learning workflows.
+- **Library imports:** Imports essential libraries for data manipulation (Pandas, NumPy), visualization (Matplotlib), machine learning (Scikit-learn), statistical analysis (SciPy), and model persistence (Joblib).
+- **Analysis configuration:** Defines the analysis mode (QUICK or FULL), random seed (42), and parameters for subsequent model evaluation.
+- **Output directory:** Creates a dedicated directory (smoke_results or final_results) to store analysis outputs.
+- **Dataset loading:** Loads the Breast Cancer Wisconsin dataset if it has not already been initialized.
+- **Feature and target separation:** Separates the 30 predictor features (X) from the target variable (y).
+- **Data validation:** Checks that the dataset contains exactly 30 features and that the target variable contains only the two expected classes (0 and 1).
+- **Initial inspection:** Displays the analysis mode, dataset dimensions, and first five observations.
 
-**Purpose:** To perform an initial inspection of the dataset and understand its structure and target variable distribution before proceeding with exploratory data analysis (EDA) and machine learning.
+**Purpose:** To establish a reproducible analysis environment, prepare the dataset, and configure the parameters required for subsequent exploratory analysis, feature selection, model development, and performance evaluation.
 
  ```py
+import numpy as np
 import pandas as pd
+import matplotlib.pyplot as plt
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from joblib import Memory, dump
+from IPython.display import display
 from sklearn.datasets import load_breast_cancer
+from sklearn.base import BaseEstimator, TransformerMixin, clone
+from sklearn.feature_selection import mutual_info_classif
+from sklearn.preprocessing import StandardScaler
+from sklearn.decomposition import PCA
+from sklearn.pipeline import Pipeline
+from sklearn.model_selection import RepeatedStratifiedKFold, StratifiedKFold, GridSearchCV, cross_val_predict
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.svm import SVC
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.metrics import recall_score, precision_score, f1_score, fbeta_score, accuracy_score, roc_auc_score, make_scorer, confusion_matrix, roc_curve
+from scipy.stats import binomtest
+from sklearn.calibration import CalibratedClassifierCV
+QUICK = False
+SEED=42
+KS=[5,15] if QUICK else [3,5,10,15]
+TOL=.02
+MIN_SPEC=.90
+OUT=Path('smoke_results' if QUICK else 'final_results'); OUT.mkdir(exist_ok=True)
 
-data = load_breast_cancer(as_frame=True)
-df = data.frame.copy()
-
-print("Dataset shape:", df.shape)
-print("\nFirst five rows:")
+if 'df' not in globals():
+    df = load_breast_cancer(as_frame=True).frame.copy()
+X = df.drop(columns=['target'])
+y = df['target'].to_numpy()
+assert X.shape[1] == 30
+assert set(y) == {0, 1}
+print('Analysis mode:', 'QUICK' if QUICK else 'FULL')
+print('Samples, features:', X.shape)
 display(df.head())
+```
 
-print("\nDiagnosis distribution:")
-print(df["target"].value_counts())
+### Target Variable Distribution
+
+This section examines the distribution of diagnostic classes in the Breast Cancer Wisconsin dataset.
+- **Class counting:** Calculates the number of samples belonging to each diagnosis using value_counts().
+- **Class labeling:** Replaces numerical target labels with descriptive names (Malignant and Benign).
+- **Bar plot visualization:** Creates a bar chart to compare the number of samples in each diagnostic class.
+- **Summary table:** Displays the exact number of observations for each class in a Pandas DataFrame.
+
+***Output:*** A bar plot and a summary table showing the distribution of malignant and benign samples.
+
+**Purpose:** To understand the distribution of the target variable and identify potential class imbalance before developing machine learning models.
+
+```py
+counts = df.target.value_counts().sort_index()
+counts.index = ['Malignant', 'Benign']
+ax = counts.plot.bar(rot=0, title='Diagnosis distribution')
+ax.set_ylabel('Number of samples')
+plt.show()
+display(counts.to_frame('Count'))
 ```
 
 ### Create a Data Dictionary for Dataset Features
@@ -156,6 +206,31 @@ plt.tight_layout()
 plt.show()
 ```
 
+### Highly Correlated Feature Pairs Analysis
+
+This section extends the correlation heatmap analysis by identifying and visualizing pairs of predictor features with strong linear correlations.
+- **Correlation calculation:** Computes the Pearson correlation matrix for all 30 predictor features.
+- **Unique pair selection:** Extracts only the upper triangle of the correlation matrix to avoid duplicate feature pairs and self-correlations.
+- **High correlation filtering:** Identifies feature pairs with an absolute Pearson correlation coefficient of 0.90 or higher.
+- **Ranking:** Sorts the identified pairs by the absolute strength of their correlations, from highest to lowest.
+- **Visualization:** Generates a horizontal bar chart displaying highly correlated feature pairs and their correlation values.
+
+***Output:***
+1. A table listing feature pairs with absolute Pearson correlations ≥ 0.90.
+2. A horizontal bar chart ranking these pairs by correlation strength.
+
+**Purpose:** To identify strongly correlated predictor features, investigate potential multicollinearity, and provide additional information for subsequent feature selection and model development.
+
+```py
+corr = X.corr()
+pairs = corr.where(np.triu(np.ones(corr.shape),k=1).astype(bool)).stack()
+pairs = pairs[pairs.abs() >= .90].sort_values(key=abs, ascending=False)
+display(pairs.to_frame('Pearson correlation'))
+pairs.rename(index=lambda x:x).set_axis([' / '.join(i) for i in pairs.index]).sort_values().plot.barh(figsize=(9,7),title='Highly correlated pairs')
+plt.tight_layout()
+plt.show()
+```
+
 ### Data Quality Assessment and Outlier Detection
 
 This code performs a data quality assessment of the Breast Cancer Wisconsin dataset to identify missing values, duplicate records, invalid entries, and potential outliers before further analysis and model development.
@@ -222,4 +297,28 @@ quality_summary = pd.DataFrame({
 display(quality_summary)
 ```
 
+### Potential Outlier Analysis Using the IQR Method
 
+This section investigates potential outliers across the 30 predictor features using the Interquartile Range (IQR) method.
+- **IQR calculation:** Computes the first quartile (Q1), third quartile (Q3), and interquartile range for each feature.
+- **Outlier identification:** Flags values below Q1 − 1.5 × IQR or above Q3 + 1.5 × IQR.
+- **Feature-level visualization:** Creates a horizontal bar chart showing the number of potential outlier values detected in each feature.
+- **Diagnosis-based comparison:** Uses a cross-tabulation to compare the number of benign and malignant samples with at least one flagged outlier.
+
+***Output:***
+1. A horizontal bar chart displaying potential outlier counts for all 30 features.
+2. A contingency table showing the distribution of samples with and without potential outliers across diagnosis groups.
+
+**Purpose:** To identify features with unusually distributed values, investigate potential outlier patterns across diagnostic groups, and assess whether these observations require further consideration during data preprocessing and model development.
+
+```py
+q1, q3 = X.quantile(.25), X.quantile(.75)
+iqr = q3-q1
+flags = (X < q1-1.5*iqr) | (X > q3+1.5*iqr)
+counts = flags.sum().sort_values()
+counts.plot.barh(figsize=(8,9), title='Potential IQR outliers by feature')
+plt.xlabel('Flagged values')
+plt.tight_layout()
+plt.show()
+display(pd.crosstab(df.target.map({0:'Malignant',1:'Benign'}), flags.any(axis=1)))
+```
