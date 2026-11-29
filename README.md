@@ -137,15 +137,16 @@ The trained model was serialized using Joblib, and its predictions and malignant
 
 The repository contains the project notebook, experimental results, documentation, and final model prototype.
 
-| File | Description |
+| File / Directory | Description |
 |---|---|
 | `README.md` | Project motivation, research objectives, methodology, results, and reproduction instructions |
-| `A3_and_HW07.ipynb` | Main project notebook containing data preparation, exploratory analysis, feature selection, model development, ensemble learning, and evaluation |
-| `comparison.csv` | Summary of classification models and feature selection comparisons |
-| `metrics.csv` | Performance metrics for individual outer cross-validation folds |
-| `statistics.csv` | Statistical comparisons and exploratory bootstrap intervals |
-| `summary.csv` | Aggregated experimental results |
-| `final_ensemble.joblib` | Serialized final ensemble prototype requiring 15 original input features |
+| `A3_Pelin_Ipek...ipynb` | Main project notebook containing data preparation, exploratory analysis, feature selection, model development, ensemble learning, and evaluation |
+| `wdbc.data` | Original Wisconsin Diagnostic Breast Cancer dataset |
+| `wdbc.names` | Dataset documentation, attribute descriptions, and original data source information |
+| `final_results/` | Complete experimental outputs generated with `QUICK = False`, including cross-validation metrics, model comparisons, predictions, feature selection frequencies, statistical analyses, performance visualizations, and the final trained ensemble model |
+| `Figure1_Correlation_Heatmap.svg` | Correlation heatmap illustrating potential redundancy among the 30 original morphological features |
+| `Figure2_Feature_Usage.svg` | Model-specific feature selection and overlapping feature subsets in the final 15-feature ensemble prototype |
+| `Figure3_Feature_Reduction_Performance.svg` | Comparison of feature reduction, malignant recall, and overall classification performance |
 
 ## 7. How to Reproduce the Analysis
 
