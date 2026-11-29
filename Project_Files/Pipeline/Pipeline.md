@@ -1153,6 +1153,494 @@ plt.tight_layout()
 plt.show()
 ```
 
+## Final Model Training and Prediction
+
+### Final Ensemble Training and Prediction Pipeline
+
+This section trains the final reduced ensemble model using the selected feature configuration, prepares it for future predictions, and saves the trained model for reuse.
+
+- **Final model training:** Defines `fit_final()` to train the selected models using stratified cross-validation and the full training dataset.
+- **Feature selection:** Fits the models using both full and correlation-filtered Mutual Information (`corr_mi`) configurations, then extracts the selected features for each model.
+- **Ensemble configuration:** Uses `ensemble_setup()` to determine the ensemble weights, classification threshold, combined feature set, and whether the threshold constraint is satisfied.
+- **Prediction pipeline preparation:** Removes the feature selector from each fitted model pipeline because the required feature selection has already been performed. Stores the selected feature columns alongside the corresponding trained predictors.
+- **Reduced prediction function:** Defines `predict_reduced()` to check for missing input features, calculate malignant-class scores for each ensemble member, combine them using the learned weights, and generate final class predictions using the selected threshold.
+- **Final model export:** When running outside QUICK mode, trains the final ensemble, displays the number and names of selected features, and saves the complete model bundle as `final_ensemble.joblib`.
+- **Prediction verification:** Generates sample predictions using the first rows of the reduced feature dataset to verify that the saved ensemble can produce malignant scores and class labels.
+
+**Purpose:** To build a reusable final ensemble model based on the selected reduced feature set, preserve its trained components and decision threshold, and establish a prediction pipeline for new samples.
+
+```py
+def fit_final():
+    inner = StratifiedKFold(n_splits=3, shuffle=True, random_state=42)
+    with TemporaryDirectory() as tmp:
+        fitted, _, _, _ = fit_suite(X, y, inner, Memory(tmp, verbose=0), methods=['full', 'corr_mi'])
+        ms, w, t, union, ok = ensemble_setup(fitted, 'corr_mi', X, y, inner)
+        packed = []
+        for name, m in zip(MODELS, ms):
+            cols = fitted[name]['corr_mi'][2]
+            predictor = Pipeline([(key, obj) for key, obj in m.steps if key != 'selector'])
+            packed.append((name, cols, predictor))
+        return dict(models=packed, weights=w, threshold=t, features=union, threshold_constraint_met=ok)
+
+def predict_reduced(bundle, new_X):
+    missing = set(bundle['features']) - set(new_X.columns)
+    if missing:
+        raise ValueError(f'Missing columns: {missing}')
+    P = np.array([prob(m, new_X[cols].to_numpy()) for _, cols, m in bundle['models']])
+    s = bundle['weights'] @ P
+    return pd.DataFrame({'malignant_score': s, 'prediction': (s < bundle['threshold']).astype(int)}, index=new_X.index)
+
+if not QUICK:
+    final_bundle = fit_final()
+    print("Final unique features:", len(final_bundle["features"]))
+    display(pd.DataFrame({"Feature":final_bundle["features"]}))
+    dump(final_bundle, OUT / "final_ensemble.joblib")
+    display(predict_reduced(final_bundle,X[final_bundle["features"]].head()))
+
+print(final_bundle.keys())
+```
+
+### Final Ensemble Weight Analysis
+
+This section displays the contribution of each individual model to the final ensemble prediction.
+
+- **Weight extraction:** Retrieves the optimized ensemble weights stored in the final model bundle.
+- **Weight assignment:** Associates each weight with its corresponding model using the model configuration order.
+- **Percentage conversion:** Converts the normalized weights into percentages to make their relative contributions easier to interpret.
+- **Result presentation:** Displays the model names, numerical weights, and corresponding percentages in a formatted table.
+
+**Purpose:** To examine how much each individual model contributes to the final ensemble prediction and understand the relative importance assigned to each model.
+
+```py
+# Display final ensemble weights
+
+weights = final_bundle["weights"]
+
+weights_df = pd.DataFrame({
+    "Model": list(MODELS.keys()),
+    "Weight": weights
+})
+
+weights_df["Weight (%)"] = weights_df["Weight"] * 100
+
+display(weights_df.round(4))
+```
+
+### Visualization of Final Ensemble Weights
+
+This section visualizes the relative contribution of each individual classifier to the final ensemble model.
+
+- **Weight visualization:** Creates a bar chart showing the percentage weight assigned to each classification algorithm.
+- **Equal voting reference:** Adds a horizontal reference line at 25%, representing the equal contribution that each model would have if four classifiers shared the ensemble weight equally.
+- **Model comparison:** Allows the relative contribution of each classifier to be compared visually.
+- **Plot formatting:** Adds axis labels, a title, and a legend to improve readability.
+
+**Purpose:** To visually compare the contribution of individual classifiers to the final ensemble and identify whether the optimized weighting scheme favors particular models over equal voting.
+
+```py
+plt.figure(figsize=(7, 5))
+
+plt.bar(
+    weights_df["Model"],
+    weights_df["Weight (%)"],
+    color="steelblue"
+)
+
+plt.axhline(
+    y=25,
+    color="red",
+    linestyle="--",
+    label="Equal voting weight"
+)
+
+plt.ylabel("Model Weight (%)")
+plt.xlabel("Classification Algorithm")
+plt.title("Final Ensemble Model Weights")
+
+plt.legend()
+plt.tight_layout()
+plt.show()
+```
+
+### Final Ensemble Configuration Inspection
+
+This section examines the final ensemble model's selected classification threshold, constraint status, and internal model components.
+
+- **Threshold inspection:** Displays the optimized classification threshold used to convert malignant-class scores into final predictions.
+- **Specificity constraint verification:** Reports whether the selected threshold satisfies the predefined specificity constraint.
+- **Model structure inspection:** Displays the data type of the stored model collection to verify how the ensemble components are organized.
+- **Model component inspection:** Prints the stored model configurations, including their names, selected feature columns, and fitted prediction pipelines.
+
+**Purpose:** To inspect and verify the final ensemble configuration, confirm its threshold-related constraint status, and examine the individual components stored in the final model bundle.
+
+```py
+print(
+    "Final optimized threshold:",
+    final_bundle["threshold"]
+)
+
+print(
+    "Specificity constraint satisfied:",
+    final_bundle["threshold_constraint_met"]
+)
+
+print(type(final_bundle["models"]))
+
+print(final_bundle["models"])
+```
+
+### Final Ensemble Performance Comparison
+
+This section summarizes the performance of the optimized ensemble model across different feature selection configurations.
+
+- **Result filtering:** Extracts the evaluation results corresponding to the optimized ensemble model.
+- **Feature selection comparison:** Compares the full-feature configuration with reduced feature selection methods using the number of input features.
+- **Performance metrics:** Displays accuracy, malignant-class recall, specificity, F1-score, and AUC to evaluate different aspects of classification performance.
+- **Performance differences:** Includes recall and F1-score changes relative to the full-feature baseline.
+- **Feature reduction:** Reports the proportion of features removed compared with the original feature set.
+- **Result formatting:** Rounds the numerical values to four decimal places for easier interpretation.
+
+**Purpose:** To assess the trade-off between classification performance and feature reduction in the optimized ensemble model and determine whether reduced configurations maintain competitive predictive performance.
+
+```py
+# Final ensemble performance comparison
+
+ensemble_results = comparison[
+    comparison["model"] == "Ensemble_optimized"
+].copy()
+
+display(
+    ensemble_results[
+        [
+            "method",
+            "inputs",
+            "accuracy",
+            "recall",
+            "specificity",
+            "f1",
+            "auc",
+            "recall_delta",
+            "f1_delta",
+            "reduction"
+        ]
+    ].round(4)
+)
+```
+
+### Feature Budget and Performance Across Outer Folds
+
+This section examines the actual number of input features used by the optimized ensemble across outer cross-validation folds and summarizes the corresponding classification performance.
+
+- **Result filtering:** Extracts the outer-fold evaluation results for the optimized ensemble using the correlation-filtered Mutual Information (`corr_mi`) feature selection method.
+- **Fold-level performance:** Displays the number of input features, accuracy, malignant-class recall, specificity, F1-score, false negatives, and false positives for each fold.
+- **Feature budget analysis:** Calculates the minimum, maximum, and mean number of input features used across the outer folds.
+- **Result formatting:** Rounds numerical values to four decimal places for easier comparison.
+
+**Purpose:** To assess the consistency of feature usage across outer cross-validation folds, verify the actual feature budget, and examine how variations in the number of selected features relate to classification performance.
+
+```py
+# Check the actual feature budget across outer folds
+
+final_budget = metrics[
+    (metrics["model"] == "Ensemble_optimized") &
+    (metrics["method"] == "corr_mi")
+]
+
+display(
+    final_budget[
+        [
+            "fold",
+            "inputs",
+            "accuracy",
+            "recall",
+            "specificity",
+            "f1",
+            "fn",
+            "fp"
+        ]
+    ].round(4)
+)
+
+print("Minimum inputs:", final_budget["inputs"].min())
+print("Maximum inputs:", final_budget["inputs"].max())
+print("Mean inputs:", final_budget["inputs"].mean())
+```
+
+### Model-Specific Feature Usage Analysis
+
+This section examines how the selected features are distributed across the individual classifiers in the final ensemble model.
+
+- **Feature usage matrix:** Creates a binary matrix in which rows represent the unique features in the final ensemble and columns represent individual classifiers. A value of `1` indicates that a feature is used by a particular model, while `0` indicates that it is not.
+- **Model-specific feature counts:** Calculates the number of selected features used by each classifier.
+- **Unique feature count:** Reports the total number of distinct features included in the final ensemble.
+- **Heatmap visualization:** Uses a heatmap to illustrate feature usage across classifiers, making shared and model-specific features easier to identify.
+- **Plot formatting:** Adds annotations, axis labels, and a title to improve the readability of the feature usage matrix.
+
+**Purpose:** To investigate how individual classifiers utilize the reduced feature set, identify shared and model-specific features, and understand the feature composition of the final ensemble.
+
+```py
+# Model-specific feature usage
+
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+feature_usage = pd.DataFrame(
+    0,
+    index=final_bundle["features"],
+    columns=[name for name, cols, model
+             in final_bundle["models"]]
+)
+
+for name, cols, model in final_bundle["models"]:
+    feature_usage.loc[cols, name] = 1
+
+display(feature_usage)
+
+print("Number of features per model:")
+display(feature_usage.sum())
+
+print(
+    "Total unique features:",
+    len(feature_usage.index)
+)
+
+plt.figure(figsize=(8, 10))
+
+sns.heatmap(
+    feature_usage,
+    cmap=["#f0f0f0", "#389B83"],
+    annot=True,
+    fmt="d",
+    linewidths=0.5,
+    cbar=False,
+    vmin=0,
+    vmax=1
+)
+
+plt.title("Feature Usage Across Final Ensemble Models")
+plt.xlabel("Classification Algorithm")
+plt.ylabel("Selected Morphological Features")
+
+plt.tight_layout()
+plt.show()
+```
+
+### Final Model Configuration Summary
+
+This section generates a comprehensive summary of the individual classifiers included in the final ensemble model.
+
+- **Model identification:** Retrieves the name of each classifier stored in the final ensemble.
+- **Feature count:** Records the number of selected input features used by each classifier.
+- **Ensemble weights:** Associates each classifier with its corresponding optimized ensemble weight.
+- **Feature listing:** Stores the complete list of selected features assigned to each model as a comma-separated string.
+- **Model configuration:** Extracts and displays the configuration of each fitted classifier from its prediction pipeline.
+- **Summary table:** Combines the collected information into a Pandas DataFrame for a structured overview of the final model components.
+
+**Purpose:** To document the final ensemble architecture by summarizing each classifier's configuration, selected features, and relative contribution, providing a clear overview of the trained model.
+
+```py
+# Final model configurations
+
+model_details = []
+
+for name, cols, pipeline in final_bundle["models"]:
+
+    model_details.append({
+        "Model": name,
+        "Number of features": len(cols),
+        "Weight": final_bundle["weights"][
+            len(model_details)
+        ],
+        "Features": ", ".join(cols),
+        "Model configuration": str(
+            pipeline.named_steps["model"]
+        )
+    })
+
+final_model_summary = pd.DataFrame(model_details)
+
+display(final_model_summary)
+```
+
+### Aggregated Out-of-Fold Confusion Matrix Analysis
+
+This section generates aggregated confusion matrices for the full and reduced configurations of the optimized ensemble using repeated out-of-fold predictions.
+
+- **Prediction filtering:** Extracts all out-of-fold predictions belonging to the optimized ensemble model for the `full` and `corr_mi` configurations.
+- **Confusion matrix calculation:** Combines the predictions across outer cross-validation folds and calculates the total number of correct and incorrect classifications for each class.
+- **Class identification:** Uses Malignant (`0`) and Benign (`1`) as the class labels to maintain consistency with the classification task.
+- **Heatmap visualization:** Displays each confusion matrix as a heatmap with annotated counts, distinguishing actual diagnoses from predicted diagnoses.
+- **Configuration comparison:** Generates separate confusion matrices to facilitate comparison between the full-feature and reduced-feature ensemble configurations.
+
+**Purpose:** To evaluate the overall classification outcomes of the optimized ensemble across repeated out-of-fold predictions and examine how feature reduction affects the distribution of correct classifications and misclassification errors.
+
+```py
+# Aggregated out-of-fold confusion matrices
+
+from sklearn.metrics import confusion_matrix
+
+for method in ["full", "corr_mi"]:
+
+    subset = predictions[
+        (predictions["model"] == "Ensemble_optimized") &
+        (predictions["method"] == method)
+    ]
+
+    cm = confusion_matrix(
+        subset["y"],
+        subset["pred"],
+        labels=[0, 1]
+    )
+
+    plt.figure(figsize=(5, 4))
+
+    sns.heatmap(
+        cm,
+        annot=True,
+        fmt="d",
+        cmap="Blues",
+        cbar=False,
+        xticklabels=["Malignant", "Benign"],
+        yticklabels=["Malignant", "Benign"]
+    )
+
+    plt.title(
+        f"Optimized Ensemble — {method}\n"
+        "Repeated Out-of-Fold Predictions"
+    )
+
+    plt.xlabel("Predicted diagnosis")
+    plt.ylabel("Actual diagnosis")
+
+    plt.tight_layout()
+    plt.show()
+```
+
+### Final Reduced Model Verification and Input Reduction
+
+This section verifies the functionality of the final reduced ensemble model by comparing its predictions using the original and reduced input feature sets.
+
+- **Feature extraction:** Retrieves the features required by the final ensemble and creates a reduced dataset containing only those features.
+- **Prediction consistency check:** Generates predictions using both the original dataset and the reduced dataset to verify that removing unused features does not change the model outputs.
+- **Prediction equality verification:** Uses assertions to confirm that both input configurations produce identical class predictions and numerically equivalent malignant-class scores.
+- **Feature budget validation:** Checks that the final ensemble uses no more than 15 input features.
+- **Feature reduction calculation:** Calculates the percentage reduction in the number of input features relative to the original 30-feature dataset.
+- **Input dimension comparison:** Displays the original and reduced dataset dimensions and reports whether the predictions remain identical.
+- **Reduction visualization:** Creates a bar chart comparing the number of features in the original dataset with the final reduced input.
+
+**Purpose:** To verify that the final ensemble can operate using only its selected features without changing its predictions, while quantifying and visualizing the reduction in input dimensionality.
+
+```py
+# Verify the final reduced model
+
+required_features = final_bundle["features"]
+
+X_reduced_final = X[required_features].copy()
+
+pred_full_input = predict_reduced(
+    final_bundle,
+    X
+)
+
+pred_reduced_input = predict_reduced(
+    final_bundle,
+    X_reduced_final
+)
+
+assert len(required_features) <= 15
+
+assert np.array_equal(
+    pred_full_input["prediction"],
+    pred_reduced_input["prediction"]
+)
+
+assert np.allclose(
+    pred_full_input["malignant_score"],
+    pred_reduced_input["malignant_score"]
+)
+
+print("Original input shape:", X.shape)
+
+print(
+    "Reduced input shape:",
+    X_reduced_final.shape
+)
+
+print(
+    "Feature reduction:",
+    f"{1 - len(required_features) / 30:.2%}"
+)
+
+print("Identical predictions:", True)
+
+plt.figure(figsize=(7, 5))
+
+bars = plt.bar(
+    ["Original Dataset", "Final Reduced Input"],
+    [X.shape[1], X_reduced_final.shape[1]],
+    color=["steelblue", "seagreen"]
+)
+
+plt.bar_label(bars)
+
+plt.ylabel("Number of Original Features")
+plt.title("Final Model Input Reduction")
+plt.ylim(0, 35)
+
+plt.tight_layout()
+plt.show()
+```
+
+### Saved Model Reproducibility Verification
+
+This section verifies that the saved final ensemble model can be successfully reloaded and reproduces the same predictions as the original in-memory model.
+
+- **Model loading:** Loads the previously saved ensemble model from `final_ensemble.joblib` using Joblib.
+- **Prediction generation:** Uses the loaded model bundle to generate predictions and malignant-class scores from the reduced input dataset.
+- **Prediction consistency check:** Compares the predictions from the loaded model with those generated by the original in-memory model using `np.array_equal`.
+- **Score consistency check:** Uses `np.allclose` to verify that the malignant-class scores produced by both model instances are numerically equivalent.
+- **Model verification summary:** Reports successful loading, prediction consistency, score consistency, and the number of required input features.
+
+**Purpose:** To confirm that the exported ensemble model can be reloaded and reused without changing its prediction behavior, ensuring reproducibility and reliability of the saved model artifact.
+
+```py
+# Verify saved model reproducibility
+
+from joblib import load
+
+loaded_bundle = load(OUT / "final_ensemble.joblib")
+
+loaded_predictions = predict_reduced(
+    loaded_bundle,
+    X_reduced_final
+)
+
+assert np.array_equal(
+    pred_reduced_input["prediction"],
+    loaded_predictions["prediction"]
+)
+
+assert np.allclose(
+    pred_reduced_input["malignant_score"],
+    loaded_predictions["malignant_score"]
+)
+
+print("Model successfully loaded.")
+print("Identical predictions: True")
+print("Identical malignant scores: True")
+print("Required features:",
+      len(loaded_bundle["features"]))
+```
+
+
+
+
+
+
+
+
+
 
 
 
