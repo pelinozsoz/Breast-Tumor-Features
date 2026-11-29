@@ -1,28 +1,26 @@
 # Breast Tumor Classification with Reduced Morphological Features
 
 **Project ID:** A3 – Breast-Tumor-Features  
+**Authors:** Pelin Özsöz, Ipek Su Dede  
 **Course:** Introduction to Data Science (IDS2026)  
-**Institution:** University of Tartu  
-**Authors:** Pelin Özsöz, Ipek Su Dede
+**Institution:** University of Tartu
 
-## 1. Motivation
+## 1. Motivation and Research Goal
 
 Machine learning models can use nuclear morphological measurements to distinguish between benign and malignant breast tumours. However, some morphological features are highly correlated and may contain redundant information.
 
-Using fewer informative features could simplify classification models, reduce input dimensionality, and improve the interpretability of the selected measurements while maintaining predictive performance.
+Our motivation is to investigate whether a smaller set of informative morphological features can maintain comparable classification performance while reducing input dimensionality and improving the interpretability of the selected measurements.
 
-## 2. Research Objective and Hypothesis
-
-Our objective is to investigate whether breast tumour classification can be performed using substantially fewer original morphological features without significantly compromising classification performance.
+Our research hypothesis is that breast tumour classification can be performed using at least 50% fewer original morphological features without substantially compromising predictive performance.
 
 Our experimental success criteria are:
 
-- At least 50% reduction in the number of original input features, from 30 to a maximum of 15.
-- A malignant recall decrease of no more than 2 percentage points compared with the corresponding full-feature model.
-- An F1-score decrease of no more than 2 percentage points.
-- A minimum specificity of 90% as a constraint during decision threshold optimization.
+- Reduce the number of original input features from 30 to a maximum of 15.
+- Maintain malignant recall within two percentage points of the corresponding full-feature model.
+- Maintain F1-score within two percentage points of the corresponding full-feature model.
+- Apply a minimum specificity constraint of 90% during inner-validation decision threshold optimization.
 
-## 3. Dataset
+## 2. Dataset
 
 We use the Wisconsin Diagnostic Breast Cancer dataset, available through the scikit-learn library.
 
@@ -34,32 +32,26 @@ We use the Wisconsin Diagnostic Breast Cancer dataset, available through the sci
 | Malignant samples | 212 |
 | Missing values | 0 |
 
-The features describe ten nuclear morphological characteristics, including radius, texture, perimeter, area, smoothness, compactness, concavity, concave points, symmetry, and fractal dimension.
+The dataset describes ten nuclear morphological characteristics: radius, texture, perimeter, area, smoothness, compactness, concavity, concave points, symmetry, and fractal dimension.
 
 Each characteristic is represented by its mean, standard error, and worst value.
 
 **Original data source:**  
 https://archive.ics.uci.edu/dataset/17/breast+cancer+wisconsin+diagnostic
 
-## 4. Methodology
+## 3. Methodology
 
-Our project follows the CRISP-DM methodology.
+Our project follows the CRISP-DM methodology and consists of the following stages.
 
-### 4.1. Exploratory Data Analysis
+### Exploratory Data Analysis
 
-We investigated:
+We examined dataset quality, class distribution, feature distributions, potential outliers, Pearson correlations, and Principal Component Analysis (PCA).
 
-- Dataset structure and quality
-- Class distribution
-- Feature distributions and potential outliers
-- Pearson correlation between morphological features
-- Principal Component Analysis (PCA)
+We identified 21 feature pairs with an absolute Pearson correlation of at least 0.90, suggesting substantial potential redundancy among the original morphological features.
 
-We identified 21 feature pairs with an absolute Pearson correlation of at least 0.90, suggesting potential redundancy among the original features.
+### Feature Selection and Dimensionality Reduction
 
-### 4.2. Feature Selection and Dimensionality Reduction
-
-We compared the following approaches:
+We compared five approaches:
 
 - Full-feature reference using all 30 original features
 - Mutual Information (MI)
@@ -67,51 +59,40 @@ We compared the following approaches:
 - Random Forest feature importance
 - Principal Component Analysis (PCA)
 
-PCA was included as a dimensionality reduction comparison. However, because calculating principal components still requires the original input features, it does not directly satisfy our original-feature reduction objective.
+PCA was included as a comparison method but does not directly satisfy our original-feature reduction objective because calculating principal components still requires all original input features.
 
-### 4.3. Classification Models
+### Classification and Ensemble Learning
 
-Four classification algorithms were investigated:
+We investigated four classification algorithms:
 
 - Decision Tree (DT)
 - Random Forest (RF)
 - Support Vector Machine (SVM)
 - K-Nearest Neighbors (KNN)
 
-We evaluated different feature subset sizes, hyperparameters, and applicable class-weighting configurations.
+We evaluated different feature subset sizes, optimized hyperparameters using GridSearchCV, and investigated class weighting where applicable.
 
-### 4.4. Ensemble Learning
+We also compared three ensemble strategies:
 
-We investigated three ensemble strategies:
+- Equal-weight soft voting
+- Recall-weighted soft voting
+- Recall-weighted soft voting with decision threshold optimization
 
-1. Equal-weight soft voting
-2. Recall-weighted soft voting
-3. Recall-weighted soft voting with decision threshold optimization
+The optimized ensemble uses model-specific, overlapping feature subsets to limit the total number of unique original inputs.
 
-The ensemble weights were determined using inner cross-validation malignant recall scores.
+### Evaluation Strategy
 
-Decision threshold optimization prioritized the F2-score while imposing a minimum specificity constraint of 90% during inner validation.
+We used repeated nested stratified cross-validation with five outer folds, two repetitions, and three inner folds, resulting in ten outer evaluation folds.
 
-### 4.5. Evaluation Strategy
-
-We used repeated nested stratified cross-validation:
-
-- 5 outer folds
-- 2 repetitions
-- 3 inner folds
-- 10 outer evaluation folds in total
-
-Feature selection, preprocessing, hyperparameter tuning, model weighting, and threshold optimization were performed using the training data within each outer fold.
-
-The outer test folds were reserved for performance evaluation.
-
-Our evaluation metrics included accuracy, malignant recall, specificity, precision, F1-score, ROC-AUC, false negative rate, and false positive rate.
+Feature selection, preprocessing, hyperparameter tuning, ensemble weighting, and threshold optimization were performed within the training data of each outer fold. The outer test folds were reserved for performance evaluation.
 
 Malignant recall was prioritized because incorrectly classifying a malignant tumour as benign represents a particularly important classification error.
 
-## 5. Main Results
+Additional evaluation metrics included accuracy, specificity, precision, F1-score, ROC-AUC, false negative rate, and false positive rate.
 
-The following table presents the mean outer cross-validation results for the threshold-optimized ensemble configurations.
+## 4. Main Results
+
+The following table summarizes the mean outer cross-validation performance of the threshold-optimized ensemble configurations.
 
 | Method | Mean inputs | Accuracy | Malignant recall | Specificity | F1-score | ROC-AUC |
 |---|---:|---:|---:|---:|---:|---:|
@@ -120,7 +101,7 @@ The following table presents the mean outer cross-validation results for the thr
 | Corr+MI | 11 | 94.46% | 96.92% | 93.00% | 92.94% | 0.9916 |
 | RF importance | 13.5 | 93.67% | 96.45% | 92.01% | 91.98% | 0.9863 |
 
-The Corr+MI optimized ensemble provided a favorable balance between original-feature reduction and classification performance.
+The Corr+MI optimized ensemble provided a favorable balance between feature reduction and classification performance.
 
 Compared with the full-feature ensemble, it achieved:
 
@@ -131,15 +112,13 @@ Compared with the full-feature ensemble, it achieved:
 - **93.00% mean specificity**
 - **0.9916 ROC-AUC**
 
-Both observed performance losses remained within our predefined experimental tolerance of 2 percentage points.
+Both observed performance losses remained within our predefined experimental tolerance of two percentage points.
 
 The exploratory 95% bootstrap interval for the malignant recall difference was −1.89 to +0.47 percentage points.
 
-## 6. Final Model Prototype
+## 5. Final Model Prototype
 
 After completing the cross-validation experiments, we trained a final Corr+MI ensemble prototype using the complete dataset.
-
-The individual classifiers use overlapping feature subsets.
 
 | Classifier | Selected features | Ensemble weight |
 |---|---:|---:|
@@ -148,86 +127,97 @@ The individual classifiers use overlapping feature subsets.
 | SVM | 15 | 25.89% |
 | KNN | 10 | 24.74% |
 
-The final ensemble requires only 15 unique original input features, representing a 50% reduction compared with the original dataset.
+Because the selected feature subsets overlap, the final ensemble requires only 15 unique original input features, representing a **50% reduction** compared with the original dataset.
 
 The final decision threshold is 0.30.
 
-The trained ensemble was serialized using Joblib, and its predictions and malignant probability scores were verified after reloading the saved model.
+The trained model was serialized using Joblib, and its predictions and malignant probability scores were verified after reloading the saved model.
 
-The cross-validation performance estimates describe the model development strategy rather than an independent evaluation of this final fixed-feature prototype.
+## 6. Repository Contents
 
-## 7. Repository Contents
+The repository contains the project notebook, experimental results, documentation, and final model prototype.
 
 | File | Description |
 |---|---|
-| `README.md` | Project overview, methodology, results, and reproduction instructions |
-| `A3_and_HW07.ipynb` | Main project notebook containing exploratory analysis, feature selection, modeling, and evaluation |
-| `comparison.csv` | Summary of model and feature selection comparisons |
-| `metrics.csv` | Fold-level evaluation metrics |
-| `statistics.csv` | Statistical comparisons and bootstrap intervals |
+| `README.md` | Project motivation, research objectives, methodology, results, and reproduction instructions |
+| `A3_and_HW07.ipynb` | Main project notebook containing data preparation, exploratory analysis, feature selection, model development, ensemble learning, and evaluation |
+| `comparison.csv` | Summary of classification models and feature selection comparisons |
+| `metrics.csv` | Performance metrics for individual outer cross-validation folds |
+| `statistics.csv` | Statistical comparisons and exploratory bootstrap intervals |
 | `summary.csv` | Aggregated experimental results |
-| `final_ensemble.joblib` | Trained 15-feature ensemble prototype |
+| `final_ensemble.joblib` | Serialized final ensemble prototype requiring 15 original input features |
 
-## 8. Reproducing the Analysis
+## 7. How to Reproduce the Analysis
 
-### Requirements
-
-The project uses Python and the following libraries:
-
-- NumPy
-- Pandas
-- Matplotlib
-- Seaborn
-- Scikit-learn
-- SciPy
-- Joblib
-- Jupyter Notebook
-
-### Installation
-
-Clone the repository:
+### Step 1 – Clone the repository
 
 ```bash
 git clone https://github.com/pelinozsoz/Breast-Tumor-Features.git
 cd Breast-Tumor-Features
 ```
 
-Install the required libraries:
+### Step 2 – Install the required Python libraries
 
 ```bash
 pip install numpy pandas matplotlib seaborn scikit-learn scipy joblib notebook
 ```
 
-Launch Jupyter Notebook:
+### Step 3 – Launch Jupyter Notebook
 
 ```bash
 jupyter notebook
 ```
 
-Open the main project notebook and execute the cells in order.
+### Step 4 – Open the main project notebook
 
-Set `QUICK = False` to reproduce the complete nested cross-validation experiments. The quick mode is intended only for preliminary testing and debugging.
+Open `A3_and_HW07.ipynb`.
 
-The dataset is loaded directly through scikit-learn, so no separate dataset download is required.
+The Wisconsin Diagnostic Breast Cancer dataset is loaded directly through scikit-learn, so no additional dataset download is required.
 
-## 9. Limitations
+### Step 5 – Select the experimental configuration
 
-The analysis is based on a single dataset containing 569 samples. Therefore, the findings may not generalize to other clinical settings or patient populations.
+Set the following parameter in the notebook:
 
-Repeated nested cross-validation provides internal validation but does not replace independent external validation.
+```python
+QUICK = False
+```
 
-The statistical comparisons are exploratory, and the final fixed-feature prototype has not been independently evaluated on an external dataset.
+This configuration reproduces the complete repeated nested cross-validation experiments.
 
-Furthermore, potential reductions in laboratory measurement time or diagnostic costs were not directly investigated.
+Alternatively, `QUICK = True` can be used for preliminary testing and debugging, but its results should not be used as the final experimental findings.
 
-The prototype is intended for educational and research purposes, not independent clinical diagnosis.
+### Step 6 – Run the complete analysis
 
-## 10. Conclusion
+Execute all notebook cells sequentially to reproduce the following:
+
+1. Dataset loading and data quality assessment
+2. Exploratory data analysis and correlation analysis
+3. PCA and original-feature selection
+4. Classification model training and hyperparameter optimization
+5. Ensemble construction and threshold optimization
+6. Repeated nested cross-validation
+7. Performance evaluation and statistical comparisons
+8. Final model training and serialization
+9. Export of experimental results
+
+The complete experiments may require additional computation time because of repeated nested cross-validation and hyperparameter optimization.
+
+## 8. Conclusion and Limitations
 
 Our findings support the hypothesis that breast tumour classification performance can be largely maintained using substantially fewer original morphological features.
 
 The Corr+MI optimized ensemble achieved an average feature reduction of 63.33% during cross-validation while preserving malignant recall and F1-score within the predefined experimental tolerance.
 
-The final prototype requires only 15 original input features, demonstrating the feasibility of a classification system that operates with half of the original input dimensionality.
+The final prototype requires only 15 unique original features, demonstrating the feasibility of a classification system that operates with half of the original input dimensionality.
 
-Further external validation is required to establish the generalizability and clinical applicability of this approach.
+However, the analysis is based on a single dataset containing 569 samples. Repeated nested cross-validation provides internal validation but does not replace independent external validation.
+
+The reported cross-validation performance describes the model development strategy rather than an independent evaluation of the final fixed-feature prototype.
+
+Potential reductions in laboratory measurement time and diagnostic costs were not directly investigated.
+
+Therefore, the prototype is intended for educational and research purposes rather than independent clinical diagnosis.
+
+## Project Repository
+
+https://github.com/pelinozsoz/Breast-Tumor-Features
