@@ -1,0 +1,18 @@
+features,count
+worst perimeter,40
+area error,33
+worst concavity,31
+mean compactness,29
+concave points error,25
+mean concavity,24
+worst concave points,24
+concavity error,24
+worst texture,24
+worst compactness,23
+mean concave points,16
+worst smoothness,10
+mean smoothness,5
+worst symmetry,4
+mean symmetry,2
+worst fractal dimension,2
+mean texture,1

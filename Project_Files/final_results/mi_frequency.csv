@@ -1,0 +1,16 @@
+features,count
+worst perimeter,40
+worst area,39
+worst radius,38
+mean concave points,38
+worst concave points,37
+mean radius,17
+mean perimeter,17
+mean area,17
+mean concavity,17
+area error,17
+mean compactness,8
+radius error,8
+perimeter error,8
+worst compactness,8
+worst concavity,8
