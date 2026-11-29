@@ -1,5 +1,5 @@
 # Breast-Tumor-Fatures Project Codes
-## Exploratory Data Analysis (EDA)
+## Data Loading & Preparation
 ### Data Loading, Imports and Analysis Setup
 
 This section imports the required Python libraries, loads the Breast Cancer Wisconsin dataset, and initializes the analysis environment for subsequent exploratory data analysis and machine learning workflows.
@@ -53,6 +53,7 @@ print('Samples, features:', X.shape)
 display(df.head())
 ```
 
+## Exploratory Data Analysis (EDA)
 ### Target Variable Distribution
 
 This section examines the distribution of diagnostic classes in the Breast Cancer Wisconsin dataset.
@@ -299,17 +300,19 @@ display(quality_summary)
 
 ### Potential Outlier Analysis Using the IQR Method
 
-This section investigates potential outliers across the 30 predictor features using the Interquartile Range (IQR) method.
-- **IQR calculation:** Computes the first quartile (Q1), third quartile (Q3), and interquartile range for each feature.
-- **Outlier identification:** Flags values below Q1 − 1.5 × IQR or above Q3 + 1.5 × IQR.
-- **Feature-level visualization:** Creates a horizontal bar chart showing the number of potential outlier values detected in each feature.
-- **Diagnosis-based comparison:** Uses a cross-tabulation to compare the number of benign and malignant samples with at least one flagged outlier.
+This analysis identifies potential outliers across numerical features using the Interquartile Range (IQR) method, applying the conventional 1.5 × IQR threshold. It examines both feature-level outlier counts and the prevalence of samples containing at least one potential outlier across malignant and benign diagnostic groups.
 
-***Output:***
-1. A horizontal bar chart displaying potential outlier counts for all 30 features.
-2. A contingency table showing the distribution of samples with and without potential outliers across diagnosis groups.
+- **IQR-based detection:** Calculates Q1, Q3, and the IQR for each feature and flags observations outside the lower and upper fences.
+- **Feature-level analysis:** Counts flagged values for each feature and visualizes their distribution using a horizontal bar chart.
+- **Sample-level comparison:** Examines how many samples in each diagnostic group contain at least one flagged value.
+- **Outlier prevalence:** Calculates the percentage of samples with at least one potential outlier within each diagnostic group and visualizes the proportions.
 
-**Purpose:** To identify features with unusually distributed values, investigate potential outlier patterns across diagnostic groups, and assess whether these observations require further consideration during data preprocessing and model development.
+**Outputs:**
+- A horizontal bar chart displaying potential outlier counts by feature.
+- A contingency table comparing diagnostic groups and outlier presence.
+- A percentage-based table and bar chart illustrating outlier prevalence by diagnosis.
+
+**Purpose:** To explore the prevalence and distribution of potentially unusual observations across features and diagnostic groups, providing additional insight into the dataset before model development.
 
 ```py
 q1, q3 = X.quantile(.25), X.quantile(.75)
@@ -321,4 +324,160 @@ plt.xlabel('Flagged values')
 plt.tight_layout()
 plt.show()
 display(pd.crosstab(df.target.map({0:'Malignant',1:'Benign'}), flags.any(axis=1)))
+# Percentage of samples containing potential outliers
+
+outlier_rates = pd.crosstab(
+    df["target"].map({
+        0: "Malignant",
+        1: "Benign"
+    }),
+    flags.any(axis=1),
+    normalize="index"
+) * 100
+
+outlier_rates.columns = [
+    "No outlier",
+    "At least one outlier"
+]
+
+display(outlier_rates.round(2))
+
+outlier_rates["At least one outlier"].plot(
+    kind="bar",
+    figsize=(6, 4),
+    color=["steelblue", "indianred"],
+    rot=0
+)
+
+plt.ylabel("Percentage of samples (%)")
+plt.title("Potential Outliers by Diagnosis")
+plt.ylim(0, 100)
+plt.tight_layout()
+plt.show()
+```
+
+### Exploratory PCA and Feature Loading Analysis
+
+This section applies Principal Component Analysis (PCA) to the standardized dataset to explore its dimensional structure, visualize class separation, and investigate the contribution of individual features to the first two principal components.
+
+- **Data standardization:** Scales all features using `StandardScaler` before PCA, ensuring that differences in measurement scales do not dominate the analysis.
+- **PCA transformation:** Fits PCA to the standardized data and transforms the original features into principal component space.
+- **Class visualization:** Plots malignant and benign samples using the first two principal components, with their explained variance percentages displayed on the axes.
+- **Feature loadings:** Extracts the loadings of the original features for PC1 and PC2 and displays them in a table.
+- **Loading visualization:** Creates separate horizontal bar charts to examine how individual features contribute to the first two principal components.
+
+**Outputs:**
+- A two-dimensional PCA scatter plot showing the distribution of malignant and benign samples.
+- A feature loading table for PC1 and PC2, ordered by the absolute PC1 loading.
+- Separate bar charts illustrating feature loadings for the first two principal components.
+
+**Purpose:** To explore patterns in the dataset, assess the degree of class separation in a reduced-dimensional space, and identify which original features contribute most strongly to the principal components.
+
+```py
+Zs = StandardScaler().fit_transform(X)
+pca = PCA().fit(Zs)
+Z = pca.transform(Zs)
+for label, name in [(0,'Malignant'),(1,'Benign')]:
+    plt.scatter(Z[y==label,0],Z[y==label,1],label=name,alpha=.6)
+plt.xlabel(f'PC1 ({pca.explained_variance_ratio_[0]:.1%})')
+plt.ylabel(f'PC2 ({pca.explained_variance_ratio_[1]:.1%})')
+plt.legend()
+plt.title('Exploratory PCA')
+plt.show()
+
+loadings = pd.DataFrame(
+    pca.components_[:2].T,
+    index=X.columns,
+    columns=['PC1', 'PC2']
+)
+
+display(
+    loadings.reindex(
+        loadings['PC1'].abs().sort_values(ascending=False).index
+    )
+)
+
+fig, axes = plt.subplots(1, 2, figsize=(16, 9))
+
+for ax, component in zip(axes, ['PC1', 'PC2']):
+    loadings[component].sort_values().plot.barh(ax=ax)
+    ax.set_title(f'{component} Feature Loadings')
+    ax.set_xlabel('Loading')
+
+plt.tight_layout()
+plt.show()
+```
+
+### Cumulative Explained Variance Analysis
+
+This section evaluates how much of the dataset's total variance is retained as additional principal components are included.
+
+- **Cumulative variance calculation:** Computes the cumulative sum of the explained variance ratios across all principal components.
+- **Variance visualization:** Plots cumulative explained variance against the number of principal components.
+- **95% variance threshold:** Adds a reference line at 95% to identify how many components are needed to retain this proportion of the original variance.
+- **Component selection:** Determines the minimum number of principal components required to reach the 95% threshold.
+
+**Outputs:**
+- A cumulative explained variance plot with a 95% reference line.
+- The number of principal components required to explain at least 95% of the total variance.
+
+**Purpose:** To assess the dimensionality-reduction potential of PCA and estimate how many components can represent most of the information contained in the original feature set.
+
+```py
+cumulative = pca.explained_variance_ratio_.cumsum()
+plt.plot(range(1,31),cumulative,marker='o')
+plt.axhline(.95,linestyle='--')
+plt.xlabel('Number of components')
+plt.ylabel('Cumulative explained variance')
+plt.show()
+print('Components for 95% variance:', np.searchsorted(cumulative,.95)+1)
+```
+
+## Feature Selection
+### Custom Feature Selection Transformer
+
+This section implements a custom Scikit-learn-compatible transformer for feature selection, allowing different feature-ranking strategies to be integrated into machine learning pipelines.
+
+- **Mutual Information (MI):** Ranks features according to their estimated statistical dependency with the target variable.
+- **Random Forest (RF):** Uses feature importance scores obtained from a Random Forest classifier to rank features.
+- **Correlation-filtered Mutual Information (corr_mi):** Combines MI-based ranking with a correlation-based filtering step to prioritize less redundant features.
+- **Feature selection:** Selects the top `k` features according to the chosen strategy.
+- **Pipeline compatibility:** Implements `fit()`, `transform()`, and `get_support()` methods to support integration with Scikit-learn workflows and cross-validation pipelines.
+
+**Purpose:** To create a reusable feature selection component that allows different ranking strategies to be compared consistently during model development.
+
+```py
+class RankedSelector(BaseEstimator, TransformerMixin):
+
+    def __init__(self, k=5, method='mi', corr_limit=0.9):
+        self.k = k
+        self.method = method
+        self.corr_limit = corr_limit
+
+    def fit(self, X, y):
+        A = np.asarray(X)
+        self.n_features_in_ = A.shape[1]
+        if self.method == 'rf':
+            scores = RandomForestClassifier(n_estimators=80, random_state=42, n_jobs=1).fit(A, y).feature_importances_
+        else:
+            scores = mutual_info_classif(A, y, random_state=42)
+        order = np.argsort(-scores, kind='stable')
+        if self.method == 'corr_mi':
+            corr = np.nan_to_num(abs(np.corrcoef(A, rowvar=False)))
+            keep = []
+            deferred = []
+            for i in order:
+                if any((corr[i, j] >= self.corr_limit for j in keep)):
+                    deferred.append(i)
+                else:
+                    keep.append(i)
+            order = np.array(keep + deferred)
+        self.indices_ = np.sort(order[:self.k])
+        return self
+
+    def transform(self, X):
+        return np.asarray(X)[:, self.indices_]
+
+    def get_support(self):
+        return np.isin(np.arange(self.n_features_in_), self.indices_)
 ```
